@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>出馬表と買い目配分</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* 配色: 芝の緑を軸にした冷たい中間色。数字は等幅。レイアウト: 一覧→レース詳細(2タブ)の単一カラム */
+:root{
+  --bg:#f2f5f3; --panel:#ffffff; --ink:#15211b; --mute:#5d6b63; --line:#d9e0db;
+  --turf:#1d7a4a; --turf-ink:#ffffff; --turf-soft:#dcefe3; --clay:#b3501f; --clay-soft:#f6e3d9;
+  --gold:#8a6a00; --gold-soft:#f5ecc7;
+  --font:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1713; --panel:#18231d; --ink:#e7efe9; --mute:#9db0a5; --line:#2a3a31;
+  --turf:#4cc283; --turf-ink:#07140d; --turf-soft:#1d3a2b; --clay:#f0925f; --clay-soft:#3a2418;
+  --gold:#e3c45a; --gold-soft:#3a3212; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0f1713; --panel:#18231d; --ink:#e7efe9; --mute:#9db0a5; --line:#2a3a31;
+  --turf:#4cc283; --turf-ink:#07140d; --turf-soft:#1d3a2b; --clay:#f0925f; --clay-soft:#3a2418;
+  --gold:#e3c45a; --gold-soft:#3a3212; color-scheme:dark;}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.55;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 48px}
+h1{font-size:20px;margin:0;line-height:1.3;text-wrap:balance}
+h2{font-size:15px;margin:0;text-wrap:balance}
+.num{font-variant-numeric:tabular-nums}
+.mute{color:var(--mute)}
+.small{font-size:12.5px}
+a{color:var(--turf)}
+:focus-visible{outline:2px solid var(--turf);outline-offset:2px}
+.top{display:flex;flex-direction:column;gap:4px;padding:4px 0 14px}
+.banner{background:var(--clay-soft);color:var(--clay);border-radius:10px;padding:10px 12px;font-size:13.5px;margin:0 0 12px}
+</style>
+<style>
+.day{font-size:13px;color:var(--mute);margin:18px 0 6px;font-weight:700;letter-spacing:.04em}
+.course{display:flex;align-items:baseline;gap:8px;margin:12px 0 6px}
+.course h2{font-size:17px}
+.card{display:grid;grid-template-columns:44px 1fr;gap:4px 12px;align-items:center;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 8px;cursor:pointer}
+.card:hover{border-color:var(--turf)}
+.rno{grid-row:span 2;font-size:22px;font-weight:700;text-align:center;line-height:1}
+.rno small{display:block;font-size:11px;font-weight:500;color:var(--mute);margin-top:2px}
+.card .nm{font-weight:700;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.chip{font-size:12px;border-radius:999px;padding:1px 9px;background:var(--line);color:var(--ink)}
+.chip.ok{background:var(--turf-soft);color:var(--turf)}
+.chip.warn{background:var(--clay-soft);color:var(--clay)}
+.chip.mark{background:var(--gold-soft);color:var(--gold)}
+</style>
+<style>
+.back{display:inline-block;margin:0 0 8px;font-size:14px;text-decoration:none}
+.head{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
+.head .t{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--line);border-radius:10px;padding:3px;margin:0 0 12px;gap:3px}
+.seg button{border:0;background:transparent;padding:9px 4px;border-radius:8px;font-weight:700;cursor:pointer;color:var(--mute)}
+.seg button[aria-selected="true"]{background:var(--panel);color:var(--ink)}
+.horse{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 8px;overflow:hidden}
+.hrow{display:grid;grid-template-columns:auto 34px 1fr auto;gap:10px;align-items:center;padding:10px 12px}
+.mk{width:40px;height:40px;border-radius:10px;border:1px dashed var(--line);background:transparent;font-size:20px;font-weight:700;cursor:pointer;color:var(--mute)}
+.mk[data-m="1"],.mk[data-m="2"],.mk[data-m="3"]{border:1px solid var(--gold);background:var(--gold-soft);color:var(--gold)}
+.un{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:15px;border:1px solid var(--line)}
+.hn{background:none;border:0;text-align:left;padding:0;cursor:pointer;min-width:0}
+.hn b{display:block;font-size:15px}
+.hn span{display:block;font-size:12.5px;color:var(--mute);overflow-wrap:anywhere}
+.od{text-align:right;font-size:15px;font-weight:700}
+.od small{display:block;font-size:12px;font-weight:400;color:var(--mute)}
+.det{border-top:1px solid var(--line);padding:10px 12px;background:var(--bg)}
+.facts{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.pv{width:100%;border-collapse:collapse;font-size:12.5px}
+.pv th{font-weight:500;color:var(--mute);text-align:left;padding:2px 4px 2px 0}
+.pv td{padding:4px 4px 4px 0;border-top:1px solid var(--line);vertical-align:top}
+.f{display:inline-grid;place-items:center;min-width:26px;height:22px;border-radius:6px;font-weight:700;background:var(--line)}
+.f.top3{background:var(--turf-soft);color:var(--turf)}
+.f.win{background:var(--turf);color:var(--turf-ink)}
+</style>
+<style>
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
+.lbl{font-size:13px;font-weight:700;margin:0 0 6px;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.inp{width:130px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
+.pill{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:13.5px}
+.pill[aria-pressed="true"]{background:var(--turf);border-color:var(--turf);color:var(--turf-ink);font-weight:700}
+.bt{display:grid;grid-template-columns:78px 1fr 44px;gap:8px;align-items:center;margin:8px 0}
+.bt input[type=range]{width:100%;accent-color:var(--turf)}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{font-weight:500;color:var(--mute);text-align:left;font-size:12.5px;padding:4px 0}
+.tbl td{padding:7px 0;border-top:1px solid var(--line)}
+.tbl td:last-child,.tbl th:last-child{text-align:right}
+.tot{display:flex;justify-content:space-between;font-weight:700;font-size:16px;padding-top:10px;border-top:2px solid var(--ink);margin-top:6px}
+.btn{border:0;background:var(--turf);color:var(--turf-ink);font-weight:700;border-radius:10px;padding:12px 16px;cursor:pointer;width:100%;margin-top:10px}
+.btn.sub{background:transparent;color:var(--turf);border:1px solid var(--turf)}
+.memo{width:100%;min-height:110px;margin-top:10px;font:inherit;font-size:14px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+.pk .t{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.pkrow{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--line)}
+.pkrow .chip{font-size:15px;font-weight:700;padding:2px 10px}
+.hn .cm{color:var(--ink);font-size:13px;margin-top:4px;line-height:1.5}
+.hn b .chip{display:inline-block;font-size:12px;color:var(--gold);margin-left:6px;font-weight:700}
+.prow{display:grid;grid-template-columns:28px 18px 1fr auto 30px 30px;gap:6px;align-items:center;padding:7px 0;border-top:1px solid var(--line);background:var(--panel)}
+.prow.drag{background:var(--gold-soft);box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.grip{font-size:22px;color:var(--mute);text-align:center;cursor:grab;touch-action:none;user-select:none;line-height:1}
+.pn{color:var(--mute);font-size:12px}.pt b{display:block;font-size:14px}.pt .small{display:block;line-height:1.3}
+.pw{font-size:12.5px;color:var(--gold);font-weight:700}
+.ud{border:1px solid var(--line);background:none;border-radius:8px;height:30px;color:var(--mute);font-size:11px}.ud:disabled{opacity:.3}
+.foot{margin-top:22px;font-size:12.5px;color:var(--mute)}
+.empty{text-align:center;color:var(--mute);padding:28px 12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>出馬表と買い目配分</h1>
+    <div class="mute small" id="meta">データを読み込み中…</div>
+  </header>
+  <div id="app"></div>
+  <p class="foot">印と予算の入力は、この端末のブラウザにだけ残ります。予想や的中を保証するものではありません。馬券は余裕のある範囲で、購入はIPATなどで自分で行ってください。</p>
+</div>
+<script>
+(() => {
+  const TYPES = [
+    {id:'tan', name:'単勝', k:1}, {id:'fuku', name:'複勝', k:1},
+    {id:'umaren', name:'馬連', k:2}, {id:'wide', name:'ワイド', k:2},
+    {id:'san', name:'三連複', k:3}, {id:'sanrentan', name:'三連単', k:3, ordered:true}
+  ];
+  const MARKS = ['', '①', '②', '③'];
+  const WAKU = [null,
+    ['#ffffff','#15211b'],['#222222','#ffffff'],['#d3392f','#ffffff'],['#2b62c4','#ffffff'],
+    ['#f0c320','#15211b'],['#2f9a4f','#ffffff'],['#ee8a22','#15211b'],['#ec7fae','#15211b']];
+  const KEY = 'jra-keiba-memo-v1';
+  const $app = document.getElementById('app');
+  let sortKey = 'waku', data = null, ana = null, store = {marks:{}, plan:{}}, tab = 'horses', open = {};
+  const PL={form:'近走',fit:'適性',beat:'人気超え',jockey:'騎手',gap:'間隔',dist:'距離',weight:'斤量',bias:'枠順',market:'人気'};
+  const anaOf = race => (ana && ana.races && ana.races[race.id]) || null;
+
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.marks && s.plan) store = s; } catch (e) {}
+  const DEF = ['form','fit','market','beat','jockey','gap','dist','weight','bias'];
+  const HINT = {form:'直近4走の着順（直近ほど重視）', fit:'同じ距離・コース・馬場での好走歴', market:'人気（オッズが出ている時のみ）', beat:'人気より良い着順を取ってきたか', jockey:'騎手の継続・成績', gap:'休み明けや連闘でないか', dist:'距離・芝ダートの替わり', weight:'斤量の増減', bias:'枠順の有利不利（データ貯まるまで未使用）'};
+  const prio = () => (Array.isArray(store.prio) && store.prio.length === DEF.length && DEF.every(k => store.prio.includes(k))) ? store.prio : DEF;
+  function calc(race) {
+    const A = anaOf(race); if (!A) return null;
+    const order = prio(), n = order.length, W = ana.weights, out = {};
+    for (const e of race.entries) {
+      const sc = A.scores[e.umaban]; if (!sc) continue;
+      let num = 0, den = 0;
+      order.forEach((k, i) => { const v = sc.parts[k]; if (v == null) return; const w = n - i; num += w * (v / W[k]); den += w; });
+      out[e.umaban] = {total: den ? num / den * 100 : 0};
+    }
+    Object.entries(out).sort((a, b) => b[1].total - a[1].total).forEach(([u], i) => { out[u].rank = i + 1; });
+    return out;
+  }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const yen = n => '¥' + n.toLocaleString('ja-JP');
+  const jst = iso => iso ? new Date(iso).toLocaleString('ja-JP', {timeZone:'Asia/Tokyo', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '不明';
+  const wd = d => '日月火水木金土'[new Date(d + 'T00:00:00+09:00').getDay()];
+
+  function planOf(id) {
+    if (!store.plan[id]) store.plan[id] = {budget:1000, on:{tan:true, wide:true}, share:{tan:50, fuku:50, umaren:50, wide:50, san:50}};
+    const pl = store.plan[id]; if (pl.share.sanrentan == null) pl.share.sanrentan = 50; if (!pl.alloc) pl.alloc = 'even'; if (!pl.odds) pl.odds = {};
+    return pl;
+  }
+  const marksOf = id => { const m = store.marks[id] || (store.marks[id] = {}); for (const k in m) if (m[k] > 3) delete m[k]; return m; };
+
+  /* ---- 買い目の計算 ---- */
+  function picked(race) {
+    const m = marksOf(race.id);
+    return race.entries.filter(e => m[e.umaban] > 0).map(e => ({e, rank:m[e.umaban]}))
+      .sort((a, b) => a.rank - b.rank || a.e.umaban - b.e.umaban);
+  }
+  function kcomb(arr, k) {
+    if (k === 0) return [[]];
+    if (arr.length < k) return [];
+    const out = [];
+    arr.forEach((x, i) => kcomb(arr.slice(i + 1), k - 1).forEach(r => out.push([x, ...r])));
+    return out;
+  }
+  function combosOf(type, pk) {
+    const k = type.k;
+    if (type.ordered) { // フォーメーション: 1着=①、2着=①②、3着=①②③
+      const out = [];
+      pk.filter(a => a.rank === 1).forEach(a => pk.filter(b => b !== a && b.rank <= 2).forEach(b =>
+        pk.filter(c => c !== a && c !== b && c.rank <= 3).forEach(c => out.push([a, b, c]))));
+      return out.sort((x, y) => x.reduce((q, z) => q + z.rank, 0) - y.reduce((q, z) => q + z.rank, 0));
+    }
+    if (k === 1) return pk.map(p => [p]);
+    const axis = pk.filter(p => p.rank === 1);
+    const R = (axis.length >= 1 && axis.length < k) ? axis : [];
+    const pool = pk.filter(p => !R.includes(p));
+    return kcomb(pool, k - R.length).map(c => [...R, ...c])
+      .sort((a, b) => a.reduce((s, p) => s + p.rank, 0) - b.reduce((s, p) => s + p.rank, 0));
+  }
+  const labelOf = (type, c) => (type.k === 1 || type.ordered ? c : [...c].sort((a, b) => a.e.umaban - b.e.umaban)).map(p => p.e.umaban).join('-');
+  function largest(units, weights) {
+    const sum = weights.reduce((a, b) => a + b, 0) || 1;
+    const raw = weights.map(w => units * w / sum), base = raw.map(Math.floor);
+    let rest = units - base.reduce((a, b) => a + b, 0);
+    raw.map((r, i) => [r - base[i], i]).sort((a, b) => b[0] - a[0]).slice(0, rest).forEach(([, i]) => base[i]++);
+    return base;
+  }
+  function allocate(units, combos, weights) {
+    const n = combos.length;
+    if (!n || units < 1) return {items:[], dropped:n};
+    const use = Math.min(n, units), w = weights.slice(0, use);
+    const extra = largest(units - use, w);
+    return {items:combos.slice(0, use).map((c, i) => ({c, yen:(1 + extra[i]) * 100})), dropped:n - use};
+  }
+  /* 単勝オッズから他の券種のオッズを推定（ハヴィル式。あくまで目安） */
+  const RATE = {fuku:0.8, umaren:0.775, wide:0.775, san:0.75, sanrentan:0.725};
+  const keyOf = us => [...us].sort((a, b) => a - b).join('-');
+  function estimate(race) {
+    const es = race.entries;
+    if (!es.length || !es.every(e => e.odds > 0)) return null;
+    const inv = es.map(e => 1 / e.odds), S = inv.reduce((a, b) => a + b, 0), pr = inv.map(x => x / S);
+    const n = es.length, fu = new Array(n).fill(0), pair = {}, trio = {}, wide = {}, tri3 = {};
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      if (b === a) continue;
+      const pab = pr[a] * pr[b] / (1 - pr[a]);
+      pair[keyOf([es[a].umaban, es[b].umaban])] = (pair[keyOf([es[a].umaban, es[b].umaban])] || 0) + pab;
+      for (let c = 0; c < n; c++) {
+        if (c === a || c === b) continue;
+        const pp = pab * pr[c] / (1 - pr[a] - pr[b]);
+        fu[a] += pp; fu[b] += pp; fu[c] += pp;
+        tri3[es[a].umaban + '-' + es[b].umaban + '-' + es[c].umaban] = pp;
+        const k3 = keyOf([es[a].umaban, es[b].umaban, es[c].umaban]);
+        trio[k3] = (trio[k3] || 0) + pp;
+        [[a, b], [a, c], [b, c]].forEach(([x, y]) => { const k = keyOf([es[x].umaban, es[y].umaban]); wide[k] = (wide[k] || 0) + pp; });
+      }
+    }
+    const fuku = {}; es.forEach((e, i) => { fuku[e.umaban] = fu[i]; });
+    return {fuku, umaren: pair, wide, san: trio, sanrentan: tri3};
+  }
+  function estOdds(est, type, c) {
+    if (!est) return null;
+    const us = c.map(p => p.e.umaban);
+    const prob = type.id === 'fuku' ? est.fuku[us[0]] : est[type.id][type.ordered ? us.join('-') : keyOf(us)];
+    return prob > 0 ? Math.max(1.1, RATE[type.id] / prob) : null;
+  }
+  function buildPlan(race) {
+    const p = planOf(race.id), pk = picked(race), est = p.alloc === 'safe' ? estimate(race) : null;
+    const on = TYPES.filter(t => p.on[t.id]);
+    const totalUnits = Math.floor(p.budget / 100), T = totalUnits * 100;
+    const perType = on.length ? largest(totalUnits, on.map(t => p.share[t.id])) : [];
+    return on.map((t, i) => {
+      let combos = combosOf(t, pk), weights = combos.map(() => 1), mode = '均等', odds = null, avoided = 0, feasible = null;
+      const safe = p.alloc === 'safe';
+      if (safe) {
+        odds = combos.map(c => t.id === 'tan' ? c[0].e.odds : (p.odds[t.id + ':' + labelOf(t, c)] > 0 ? p.odds[t.id + ':' + labelOf(t, c)] : estOdds(est, t, c)));
+        if (combos.length && odds.every(o => o > 0)) {
+          let idx = combos.map((_, j) => j);
+          const pay = ix => perType[i] * 100 / ix.reduce((a, j) => a + 1 / odds[j], 0);
+          const full = idx.slice();
+          while (idx.length > 1 && pay(idx) < T) {
+            const lowest = idx.reduce((m, j) => (odds[j] < odds[m] ? j : m), idx[0]);
+            idx = idx.filter(j => j !== lowest);
+          }
+          feasible = pay(idx) >= T;
+          if (!feasible) idx = full;
+          avoided = full.length - idx.length;
+          combos = idx.map(j => combos[j]); const o2 = idx.map(j => odds[j]); odds = o2;
+          weights = odds.map(o => 1 / o);
+          mode = feasible ? 'ガミ回避（払戻が合計以上になるよう、オッズの低い買い目を外して配分）' : 'ガミ回避できず（払戻をそろえる配分）';
+        } else { odds = null; mode = '均等（オッズを推定できないため）'; }
+      } else if (t.id === 'tan' && combos.length && combos.every(c => c[0].e.odds > 0)) {
+        weights = combos.map(c => 1 / c[0].e.odds); mode = '払戻をなるべくそろえる配分（100円単位）';
+      }
+      const a = allocate(perType[i], combos, weights);
+      const items = a.items.map(it => ({...it, odds: odds ? odds[combos.indexOf(it.c)] : null}));
+      return {type:t, units:perType[i], combos:combos.length, mode, avoided, feasible, items, dropped:a.dropped};
+    });
+  }
+
+  /* ---- 各馬の材料（事実だけ） ---- */
+  const strip = s => String(s || '').replace(/[☆▲△◇★\s]/g, '');
+  function today(race) {
+    const m = (race.conditions || '').match(/([\d,]+)\s*(?:メートル|m)/);
+    const s = (race.conditions || '').match(/(芝|ダート)/);
+    return {dist: m ? +m[1].replace(/,/g, '') : null, surf: s ? (s[1] === '芝' ? '芝' : 'ダ') : null};
+  }
+  function facts(race, e) {
+    const out = [], p = e.prev[0], t = today(race);
+    if (!p) return [['初出走または前走データなし', '']];
+    out.push(['間隔', Math.round((new Date(race.date) - new Date(p.date)) / 6048e5) + '週']);
+    out.push([strip(p.jockey) === strip(e.jockey) ? '騎手継続' : '乗り替わり', strip(p.jockey) === strip(e.jockey) ? '' : '前走 ' + strip(p.jockey)]);
+    const d = (p.distance || '').match(/^(\d+)(芝|ダ)/);
+    if (d && t.dist) {
+      const diff = t.dist - +d[1];
+      out.push(['距離', diff === 0 ? '前走と同じ' : (diff > 0 ? '+' : '') + diff + 'm']);
+      if (t.surf && t.surf !== d[2]) out.push(['馬場種別', d[2] + '→' + t.surf]);
+    }
+    if (p.weight_carried != null && e.weight_carried != null) {
+      const w = Math.round((e.weight_carried - p.weight_carried) * 10) / 10;
+      out.push(['斤量', w === 0 ? '前走と同じ' : (w > 0 ? '+' : '') + w + 'kg']);
+    }
+    return out;
+  }
+  const fin = p => p.finish == null ? `<span class="f">${esc(p.finish_note || '?')}</span>`
+    : `<span class="f ${p.finish === 1 ? 'win' : p.finish <= 3 ? 'top3' : ''}">${p.finish}</span>`;
+
+  /* ---- 画面 ---- */
+  function listView() {
+    const byDate = {};
+    data.races.forEach((r, i) => ((byDate[r.date] ||= {})[r.course] ||= []).push([r, i]));
+    let h = '';
+    if (data.missing.length) h += `<div class="banner">取得できなかったレース: ${data.missing.map(m => esc(m.race_id.replace(/^[\d-]+_/, '').replace('_', ' ') + 'R')).join('、')}</div>`;
+    Object.keys(byDate).sort().forEach(d => {
+      h += `<div class="day">${+d.slice(5, 7)}月${+d.slice(8)}日（${wd(d)}）</div>`;
+      Object.entries(byDate[d]).forEach(([course, rs]) => {
+        h += `<div class="course"><h2>${esc(course)}</h2></div>`;
+        rs.forEach(([r, i]) => {
+          const noOdds = r.entries.every(e => e.odds == null);
+          const mk = Object.values(marksOf(r.id)).filter(x => x > 0).length;
+          h += `<button class="card" data-go="${i}"><div class="rno num">${r.race_no}<small>R</small></div>
+            <div class="nm">${esc(r.name)}</div>
+            <div><div class="chips"><span class="chip num">${esc(r.post_time || '時刻未定')}</span>
+            <span class="chip">${r.entries.length}頭</span>
+            <span class="chip ${r.going ? '' : 'warn'}">${esc(r.going || '馬場未発表')}</span>
+            <span class="chip ${noOdds ? 'warn' : 'ok'}">${noOdds ? 'オッズ未発表' : 'オッズあり'}</span>
+            ${mk ? `<span class="chip mark">印${mk}頭</span>` : ''}</div></div></button>`;
+        });
+      });
+    });
+    $app.innerHTML = h || '<p class="empty">表示できるレースがありません。</p>';
+  }
+
+  function prioPanel() {
+    const order = prio(), n = order.length, tot = n * (n + 1) / 2;
+    return `<section class="panel"><div class="t" style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;white-space:nowrap">評価の優先度</h2><button class="btn sub" data-prioreset="1" style="margin:0;width:auto;flex:none;padding:6px 12px;min-height:0;font-size:13px">初期に戻す</button></div>
+      <p class="small mute" style="margin:4px 0 8px">上にある項目ほど重く見ます。左の≡をドラッグするか、▲▼で入れ替えると、評価点が計算し直されます（全レース共通）。</p>
+      <div id="prio">${order.map((k, i) => `<div class="prow" data-prow="${k}"><span class="grip" data-drag="${k}" aria-label="ドラッグで並べ替え">≡</span><span class="pn num">${i + 1}</span><span class="pt"><b>${PL[k]}</b><span class="small mute">${HINT[k]}</span></span><span class="pw num">${Math.round((n - i) / tot * 100)}%</span><button class="ud" data-up="${k}" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button><button class="ud" data-down="${k}" ${i === n - 1 ? 'disabled' : ''} aria-label="下へ">▼</button></div>`).join('')}</div></section>`;
+  }
+
+  function horsesTab(race) {
+    const m = marksOf(race.id), A = anaOf(race), C = calc(race);
+    const ents = race.entries.slice();
+    if (sortKey === 'score' && C) ents.sort((a, b) => (C[b.umaban]?.total ?? -1) - (C[a.umaban]?.total ?? -1));
+    if (sortKey === 'odds') ents.sort((a, b) => (a.popularity ?? 99) - (b.popularity ?? 99) || a.umaban - b.umaban);
+    const sortBar = `<div class="seg" style="margin:0 0 8px;grid-template-columns:repeat(3,1fr)" role="group" aria-label="並び順">${[['waku', '枠順'], ['score', '評価点順'], ['odds', 'オッズ順']].map(([k, n]) => `<button data-sort="${k}" aria-pressed="${sortKey === k}" aria-selected="${sortKey === k}">${n}</button>`).join('')}</div>`;
+    const rows = ents.map(e => {
+      const [bg, fg] = WAKU[e.waku] || ['#ddd', '#000'], isOpen = !!open[race.id + ':' + e.umaban];
+      const odds = e.odds != null ? `<div class="od num">${e.odds.toFixed(1)}<small>${e.popularity}番人気</small></div>`
+        : `<div class="od mute small">${esc(e.odds_note || '—')}</div>`;
+      let det = '';
+      const pk = null, cc = C && C[e.umaban];
+      const sc = A && A.scores && A.scores[e.umaban];
+      const cm = A && A.horses[e.umaban] ? `<span class="cm">${esc(A.horses[e.umaban])}</span>` : '';
+      if (isOpen) {
+        det = `<div class="det">${sc ? `<div class="small mute" style="margin-bottom:6px">評価の内訳（点）: ${Object.entries(sc.parts).filter(([k,v]) => v != null).map(([k,v]) => PL[k] + ' ' + v).join(' ・ ')}</div>` : ''}<div class="facts">${facts(race, e).map(([a, b]) => `<span class="chip">${esc(a)}${b ? ' ' + esc(b) : ''}</span>`).join('')}</div>
+        <table class="pv"><tr><th></th><th>日付・レース</th><th>着</th><th>人気</th><th>距離</th><th>馬場</th></tr>
+        ${e.prev.map(p => `<tr><td>${esc(p.label)}</td><td>${esc(p.date.slice(5).replace('-', '/'))} ${esc(p.venue_race)}<br><span class="mute">${esc(strip(p.jockey))} ${p.weight_carried ?? ''}kg ${esc(p.time || '')}</span></td>
+        <td>${fin(p)}</td><td class="num">${p.popularity ?? '—'}</td><td>${esc(p.distance)}</td><td>${esc(p.going || '')}</td></tr>`).join('')}</table>
+        <div class="small mute" style="margin-top:6px">${esc(e.sex_age)} ・ ${esc(e.trainer)}</div></div>`;
+      }
+      return `<div class="horse"><div class="hrow">
+        <button class="mk" data-mk="${e.umaban}" data-m="${m[e.umaban] || 0}" aria-label="${e.umaban}番の印 ${MARKS[m[e.umaban] || 0] || 'なし'}">${MARKS[m[e.umaban] || 0] || '＋'}</button>
+        <div class="un num" style="background:${bg};color:${fg}">${e.umaban}</div>
+        <button class="hn" data-open="${e.umaban}" aria-expanded="${isOpen}"><b>${esc(e.horse)}${pk ? `<span class="chip">注目${MARKS[pk.mark]}</span>` : ''}${cc ? `<span class="chip" style="color:${cc.rank <= 3 ? 'var(--gold)' : 'var(--mute)'}">評価${Math.round(cc.total)}・${cc.rank}位</span>` : ''}</b><span>${esc(strip(e.jockey))} ・ ${e.weight_carried}kg ・ <span style="display:inline;white-space:nowrap">前走 ${e.prev.length ? e.prev.map(p => p.finish ?? '除').slice(0, 4).join('-') : 'なし'}</span></span>${cm}</button>
+        ${odds}</div>${det}</div>`;
+    }).join('');
+    return prioPanel() + sortBar + rows;
+  }
+
+  function planTab(race) {
+    const p = planOf(race.id), pk = picked(race), plans = buildPlan(race);
+    let h = `<div class="panel"><span class="lbl">予算（このレース）</span>
+      <div class="row"><input class="inp num" id="bud" type="number" inputmode="numeric" min="0" step="100" value="${p.budget}" aria-label="予算（円）">
+      ${[500, 1000, 2000, 3000, 5000].map(v => `<button class="pill num" data-bud="${v}" aria-pressed="${p.budget === v}">${v.toLocaleString()}</button>`).join('')}</div>
+      <span class="lbl" style="margin-top:14px">配分のしかた</span>
+      <div class="seg" style="margin:0 0 4px" role="group"><button data-alloc="even" aria-selected="${p.alloc === 'even'}">均等（単勝は払戻そろえ）</button><button data-alloc="safe" aria-selected="${p.alloc === 'safe'}">ガミ回避（推定）</button></div>
+      ${p.alloc === 'safe' ? '<p class="small mute" style="margin:4px 0 0">ガミ＝当たっても払戻が使った合計を下回ること。単勝以外のオッズは単勝オッズからの推定値で、実際とずれます。IPAT等で見た実オッズを各行に入力すると、それで計算し直します。</p>' : ''}
+      <span class="lbl" style="margin-top:14px">買い方と配分の比率</span>
+      ${TYPES.map(t => `<div class="bt"><button class="pill" data-type="${t.id}" aria-pressed="${!!p.on[t.id]}">${t.name}</button>
+        <input type="range" min="10" max="100" step="10" value="${p.share[t.id]}" data-share="${t.id}" ${p.on[t.id] ? '' : 'disabled'} aria-label="${t.name}の比率">
+        <span class="small mute num">${p.on[t.id] ? p.share[t.id] + '%' : '—'}</span></div>`).join('')}
+      <p class="small mute" style="margin:10px 0 0">印は①②③の順位の印です。①が1頭なら軸流し、なければ印を付けた馬のボックスで点数を作ります（三連複は①②まで固定）。三連単は、1着=①、2着=①②、3着=①②③のフォーメーションで、同じ印を複数の馬に付けると点数が増えます。印は「出走馬と印」のタブで付けます。</p></div>`;
+    if (!pk.length) return h + '<p class="empty">「出走馬と印」で、買いたい馬に印を付けてください。</p>';
+    let all = [], total = 0;
+    plans.forEach(pl => {
+      h += `<div class="panel"><h2>${pl.type.name} <span class="small mute">${pl.mode}</span></h2>`;
+      if (!pl.items.length) {
+        h += `<p class="small mute" style="margin:8px 0 0">${pl.combos ? '予算が足りず買い目を作れません（1点100円）。' : `印が足りません（${pl.type.k}頭以上に印が必要です）。`}</p></div>`;
+        return;
+      }
+      const safe = p.alloc === 'safe';
+      h += `<table class="tbl"><tr><th>${pl.type.k === 1 ? '馬番' : '組み合わせ'}</th><th>${safe && pl.items[0] && pl.items[0].odds ? 'オッズ → 払戻' : (pl.type.id === 'tan' ? '的中時の払戻' : '')}</th><th>金額</th></tr>`;
+      pl.items.forEach(it => {
+        const lb = labelOf(pl.type, it.c), od = pl.type.id === 'tan' ? it.c[0].e.odds : (safe ? it.odds : null);
+        const key = pl.type.id + ':' + lb, typed = p.odds[key] > 0;
+        const oin = safe && pl.type.id !== 'tan' && it.odds ? `<input class="inp num oi" data-oi="${key}" inputmode="decimal" value="${typed ? p.odds[key] : ''}" placeholder="${it.odds.toFixed(1)}" aria-label="${lb}の実オッズ" style="width:64px;min-height:0;padding:3px 6px;font-size:13px">` : '';
+        const pay = od ? Math.round(it.yen * od) : null, gami = safe && pay != null && pay < p.budget - 0.5;
+        h += `<tr><td class="num"><b>${lb}</b>${pl.type.k === 1 ? ' <span class="mute small">' + esc(it.c[0].e.horse) + '</span>' : ''}</td>
+          <td class="num mute small" style="text-align:right">${oin}${oin ? ' ' : ''}${od && !oin ? od.toFixed(1) + '倍 ' : ''}${pay != null ? `<span style="${gami ? 'color:var(--clay);font-weight:700' : ''}">${typed || pl.type.id === 'tan' ? '' : '≈'}${yen(pay)}${gami ? '（ガミ）' : ''}</span>` : ''}</td><td class="num">${yen(it.yen)}</td></tr>`;
+        all.push(`${race.course}${race.race_no}R ${pl.type.name} ${lb} ${it.yen}円`); total += it.yen;
+      });
+      h += `</table>${pl.avoided ? `<p class="small mute" style="margin:6px 0 0">オッズの低い${pl.avoided}点は、ガミになるため外しました。</p>` : ''}${pl.feasible === false ? '<p class="small" style="margin:6px 0 0;color:var(--clay)">この予算・買い方では、どの1点が当たってもガミになります。予算を下げるか、買い方を絞ってください。</p>' : ''}${pl.dropped ? `<p class="small mute" style="margin:6px 0 0">予算に合わせて、印が上位の${pl.items.length}点に絞りました（全${pl.combos}点）。</p>` : ''}</div>`;
+    });
+    h += `<div class="panel"><div class="tot num"><span>合計</span><span>${yen(total)}</span></div>
+      <p class="small mute" style="margin:6px 0 0">予算 ${yen(p.budget)} のうち、使わない端数 ${yen(p.budget - total)}</p>
+      <button class="btn" id="mk-memo" ${all.length ? '' : 'disabled'}>IPAT入力用のメモを作る</button><textarea class="memo" id="memo" hidden readonly aria-label="入力用メモ"></textarea>
+      <button class="btn sub" id="cp" hidden>メモをコピー</button></div>`;
+    $app.dataset.memo = all.join('\n');
+    return h;
+  }
+
+  function raceView(i) {
+    const race = data.races[i];
+    if (!race) return listView();
+    const noOdds = race.entries.every(e => e.odds == null);
+    $app.innerHTML = `<a class="back" href="#">← レース一覧</a>
+      <section class="head"><div class="t"><h2 style="font-size:17px">${esc(race.course)}${race.race_no}R ${esc(race.name)}</h2><span class="num mute">${esc(race.post_time || '')}</span></div>
+      <p class="small mute" style="margin:6px 0 8px">${esc(race.conditions)}</p>
+      <div class="chips"><span class="chip">${esc(race.weather || '天候未発表')}</span><span class="chip ${race.going ? '' : 'warn'}">${esc(race.going || '馬場未発表')}</span>
+      <span class="chip ${noOdds ? 'warn' : 'ok'}">${noOdds ? 'オッズ未発表' : 'オッズあり'}</span>
+      <span class="chip warn">出馬表コピー ${jst(race.source_time)}時点</span></div>
+      ${noOdds || !race.going ? '<p class="small" style="margin:8px 0 0;color:var(--clay)">このコピーは古く、オッズや馬場が反映されていません。買う直前に、JRAの公式画面で確認してください。</p>' : ''}</section>
+      <div class="seg" role="tablist"><button role="tab" data-tab="horses" aria-selected="${tab === 'horses'}">出走馬と印</button><button role="tab" data-tab="plan" aria-selected="${tab === 'plan'}">買い目配分</button></div>
+      <div id="body">${tab === 'horses' ? horsesTab(race) : planTab(race)}</div>
+      <p class="small mute" style="margin-top:14px">コース傾向（枠順の有利不利など）は、過去データがたまってから追加します。</p>`;
+  }
+
+  /* ---- 操作 ---- */
+  const cur = () => +(location.hash.match(/^#r-(\d+)$/) || [])[1];
+  function render() {
+    const i = cur();
+    Number.isInteger(i) && data.races[i] ? raceView(i) : listView();
+  }
+  $app.addEventListener('click', ev => {
+    const t = ev.target.closest('button'); if (!t) return;
+    const i = cur(), race = data.races[i];
+    if (t.dataset.go != null) { tab = 'horses'; location.hash = 'r-' + t.dataset.go; return; }
+    if (!race) return;
+    const p = planOf(race.id);
+    if (t.dataset.tab) { tab = t.dataset.tab; render(); return; }
+    if (t.dataset.mk) { const m = marksOf(race.id), u = t.dataset.mk; m[u] = ((m[u] || 0) + 1) % MARKS.length; save(); render(); return; }
+    if (t.dataset.open) { const k = race.id + ':' + t.dataset.open; open[k] = !open[k]; render(); return; }
+    if (t.dataset.sort) { sortKey = t.dataset.sort; render(); return; }
+    if (t.dataset.alloc) { p.alloc = t.dataset.alloc; save(); render(); return; }
+    if (t.dataset.prioreset) { store.prio = DEF.slice(); save(); render(); return; }
+    if (t.dataset.up || t.dataset.down) {
+      const o = prio().slice(), k = t.dataset.up || t.dataset.down, i = o.indexOf(k), j = t.dataset.up ? i - 1 : i + 1;
+      if (j >= 0 && j < o.length) { [o[i], o[j]] = [o[j], o[i]]; store.prio = o; save(); render(); }
+      return;
+    }
+    if (t.dataset.apply) {
+      const A = anaOf(race);
+      if (A) { const m = {}; A.picks.forEach(p => { m[p.umaban] = p.mark; }); store.marks[race.id] = m; save(); render(); }
+      return;
+    }
+    if (t.dataset.bud) { p.budget = +t.dataset.bud; save(); render(); return; }
+    if (t.dataset.type) { p.on[t.dataset.type] = !p.on[t.dataset.type]; save(); render(); return; }
+    if (t.id === 'mk-memo') {
+      const box = $app.querySelector('#memo'); box.value = $app.dataset.memo; box.hidden = false;
+      const cp = $app.querySelector('#cp'); cp.hidden = false; box.focus(); box.select(); return;
+    }
+    if (t.id === 'cp') {
+      const box = $app.querySelector('#memo');
+      try { navigator.clipboard.writeText(box.value).then(() => { t.textContent = 'コピーしました'; }, () => { t.textContent = '長押しでコピーしてください'; }); }
+      catch (e) { t.textContent = '長押しでコピーしてください'; }
+    }
+  });
+  $app.addEventListener('change', ev => {
+    const race = data.races[cur()]; if (!race) return;
+    const p = planOf(race.id), t = ev.target;
+    if (t.id === 'bud') { p.budget = Math.max(0, Math.floor((+t.value || 0) / 100) * 100); save(); render(); }
+    if (t.dataset.share) { p.share[t.dataset.share] = +t.value; save(); render(); }
+  });
+  $app.addEventListener('pointerdown', ev => {
+    const g = ev.target.closest('[data-drag]'); if (!g) return;
+    ev.preventDefault();
+    const list = document.getElementById('prio'), row = g.closest('.prow'); row.classList.add('drag');
+    const move = e2 => {
+      const el = document.elementFromPoint(list.getBoundingClientRect().left + 20, e2.clientY);
+      const tgt = el && el.closest('.prow'); if (!tgt || tgt === row || tgt.parentNode !== list) return;
+      const r = tgt.getBoundingClientRect(), after = e2.clientY > r.top + r.height / 2;
+      list.insertBefore(row, after ? tgt.nextSibling : tgt);
+    };
+    const end = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+      store.prio = [...list.querySelectorAll('.prow')].map(r => r.dataset.prow); save(); render();
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  });
+  $app.addEventListener('change', ev => {
+    const t = ev.target; if (!t.dataset || !t.dataset.oi) return;
+    const race = data.races[cur()]; if (!race) return;
+    const p = planOf(race.id), v = parseFloat(t.value);
+    if (v > 0) p.odds[t.dataset.oi] = v; else delete p.odds[t.dataset.oi];
+    save(); render();
+  });
+  addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+
+  const CACHE = 'jra-keiba-cache-v1';
+  const apply = (d, a, tag) => {
+    data = d; ana = a;
+    document.getElementById('meta').textContent = `データ作成 ${jst(d.generated_at)} ・ ${d.races.length}レース` + (a ? ` ・ 所感 ${jst(a.generated_at)}` : '') + (tag || '');
+    render();
+  };
+  // DB(jra/meta + jra/r_*) のドキュメントから races/analysis 形式に組み立てる
+  const build = docs => {
+    let meta = null; let rs = []; const ch = {};
+    docs.forEach(s => {
+      const v = s.data();
+      if (s.id === 'meta') meta = v;
+      else if (v && v.chunk !== undefined) (ch[v.rid] = ch[v.rid] || []).push(v);
+      else if (v && v.race) rs.push(v);
+    });
+    // 分割保存のレースは、全部そろっているものだけ使う（書き込み途中は出さない）
+    rs = rs.filter(v => {
+      if (!v.nchunks) return true;
+      const cs = (ch[v.race.id] || []).sort((a, b) => a.chunk - b.chunk);
+      if (cs.length < v.nchunks) return false;
+      v.race.entries = cs.flatMap(c => c.entries); return true;
+    });
+    if (!meta || !rs.length) return null;
+    rs.sort((x, y) => (x.ord || 0) - (y.ord || 0));
+    const d = { generated_at: meta.generated_at, races: rs.map(v => v.race), missing: meta.missing || [] };
+    const a = { generated_at: meta.ana_generated_at, note: meta.note, method: meta.method, weights: meta.weights, races: {} };
+    rs.forEach(v => { if (v.ana) a.races[v.race.id] = v.ana; });
+    return { d, a: meta.weights ? a : null };
+  };
+
+  // --- GitHub Pages版: 暗号化データ(data.enc.json)をパスワードで復号して表示 ---
+  const PWKEY = 'jra-keiba-pw-v1';
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const decrypt = async (enc, pw) => {
+    const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(enc.salt), iterations: enc.iter, hash: 'SHA-256' },
+      km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(enc.iv) }, key, b64(enc.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  };
+  const askPw = (msg) => new Promise(resolve => {
+    $app.innerHTML = '<div class="empty"><p>' + (msg || 'パスワードを入力してください') + '</p>' +
+      '<p><input id="pw" type="password" autocomplete="current-password" style="font-size:16px;padding:8px;width:70%"> ' +
+      '<button id="pwgo" style="font-size:16px;padding:8px 14px">開く</button></p></div>';
+    // 画面全体のクリック/入力ハンドラ（データ前提）に届かないよう、入力欄の中で止める
+    const box = $app.firstChild;
+    ['click', 'input', 'change', 'keydown'].forEach(t => box.addEventListener(t, e => e.stopPropagation()));
+    const go = () => resolve(document.getElementById('pw').value);
+    document.getElementById('pwgo').onclick = go;
+    document.getElementById('pw').onkeydown = e => { if (e.key === 'Enter') go(); };
+  });
+  const fail = m => { $app.innerHTML = '<p class="empty">' + m + '</p>'; document.getElementById('meta').textContent = ''; };
+  try { const c = JSON.parse(localStorage.getItem(CACHE) || 'null'); if (c && c.d) apply(c.d, c.a, ' ・ 端末キャッシュ'); } catch (e) {}
+  (async () => {
+    let enc;
+    try { enc = await fetch('data.enc.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw 0; return r.json(); }); }
+    catch (e) { if (!data) fail('データを読み込めませんでした。時間をおいて開き直してください。'); return; }
+    let pw = null;
+    try { pw = localStorage.getItem(PWKEY); } catch (e) {}
+    let msg = '';
+    for (let i = 0; i < 20; i++) {
+      if (!pw) pw = await askPw(msg);
+      try {
+        const b = await decrypt(enc, pw);
+        try { localStorage.setItem(PWKEY, pw); localStorage.setItem(CACHE, JSON.stringify(b)); } catch (e) {}
+        apply(b.d, b.a);
+        return;
+      } catch (e) {
+        try { localStorage.removeItem(PWKEY); } catch (e2) {}
+        pw = null; msg = 'パスワードが違います。もう一度入力してください';
+      }
+    }
+  })();
+})();
+</script>
+</body>
+</html>
