@@ -134,7 +134,7 @@ a{color:var(--turf)}
     ['#f0c320','#15211b'],['#2f9a4f','#ffffff'],['#ee8a22','#15211b'],['#ec7fae','#15211b']];
   const KEY = 'jra-keiba-memo-v1';
   const $app = document.getElementById('app');
-  let sortKey = 'waku', data = null, ana = null, store = {marks:{}, plan:{}}, tab = 'horses', open = {};
+  let sortKey = 'waku', data = null, ana = null, store = {marks:{}, plan:{}}, tab = 'horses', open = {}, prioOpen = false;
   const PL={form:'近走',fit:'適性',beat:'人気超え',jockey:'騎手',gap:'間隔',dist:'距離',weight:'斤量',bias:'枠順',market:'人気'};
   const anaOf = race => (ana && ana.races && ana.races[race.id]) || null;
 
@@ -330,9 +330,10 @@ a{color:var(--turf)}
 
   function prioPanel() {
     const order = prio(), n = order.length, tot = n * (n + 1) / 2;
-    return `<section class="panel"><div class="t" style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;white-space:nowrap">評価の優先度</h2><button class="btn sub" data-prioreset="1" style="margin:0;width:auto;flex:none;padding:6px 12px;min-height:0;font-size:13px">初期に戻す</button></div>
-      <p class="small mute" style="margin:4px 0 8px">上にある項目ほど重く見ます。左の≡をドラッグするか、▲▼で入れ替えると、評価点が計算し直されます（全レース共通）。</p>
-      <div id="prio">${order.map((k, i) => `<div class="prow" data-prow="${k}"><span class="grip" data-drag="${k}" aria-label="ドラッグで並べ替え">≡</span><span class="pn num">${i + 1}</span><span class="pt"><b>${PL[k]}</b><span class="small mute">${HINT[k]}</span></span><span class="pw num">${Math.round((n - i) / tot * 100)}%</span><button class="ud" data-up="${k}" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button><button class="ud" data-down="${k}" ${i === n - 1 ? 'disabled' : ''} aria-label="下へ">▼</button></div>`).join('')}</div></section>`;
+    return `<section class="panel"><div class="t" style="display:flex;justify-content:space-between;align-items:center"><button data-prioopen="1" aria-expanded="${prioOpen}" style="all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;flex:1;min-width:0"><h2 style="margin:0;white-space:nowrap">評価の優先度</h2><span class="small mute">${prioOpen ? '▲ 閉じる' : '▼ 開く'}</span></button>${prioOpen ? '<button class="btn sub" data-prioreset="1" style="margin:0;width:auto;flex:none;padding:6px 12px;min-height:0;font-size:13px">初期に戻す</button>' : ''}</div>
+      ${prioOpen ? '' : `<p class="small mute" style="margin:4px 0 0">${order.slice(0, 3).map((k, i) => (i + 1) + '位 ' + PL[k]).join(' ・ ')} …</p>`}
+      <div ${prioOpen ? '' : 'hidden'}><p class="small mute" style="margin:4px 0 8px">上にある項目ほど重く見ます。左の≡をドラッグするか、▲▼で入れ替えると、評価点が計算し直されます（全レース共通）。</p>
+      <div id="prio">${order.map((k, i) => `<div class="prow" data-prow="${k}"><span class="grip" data-drag="${k}" aria-label="ドラッグで並べ替え">≡</span><span class="pn num">${i + 1}</span><span class="pt"><b>${PL[k]}</b><span class="small mute">${HINT[k]}</span></span><span class="pw num">${Math.round((n - i) / tot * 100)}%</span><button class="ud" data-up="${k}" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button><button class="ud" data-down="${k}" ${i === n - 1 ? 'disabled' : ''} aria-label="下へ">▼</button></div>`).join('')}</div></div></section>`;
   }
 
   function horsesTab(race) {
@@ -388,7 +389,7 @@ a{color:var(--turf)}
       }
       const safe = p.alloc === 'safe';
       h += `<table class="tbl"><tr><th>${pl.type.k === 1 ? '馬番' : '組み合わせ'}</th><th>${safe && pl.items[0] && pl.items[0].odds ? 'オッズ → 払戻' : (pl.type.id === 'tan' ? '的中時の払戻' : '')}</th><th>金額</th></tr>`;
-      pl.items.forEach(it => {
+      pl.items.slice().sort((a, b) => b.yen - a.yen).forEach(it => {
         const lb = labelOf(pl.type, it.c), od = pl.type.id === 'tan' ? it.c[0].e.odds : (safe ? it.odds : null);
         const key = pl.type.id + ':' + lb, typed = p.odds[key] > 0;
         const oin = safe && pl.type.id !== 'tan' && it.odds ? `<input class="inp num oi" data-oi="${key}" inputmode="decimal" value="${typed ? p.odds[key] : ''}" placeholder="${it.odds.toFixed(1)}" aria-label="${lb}の実オッズ" style="width:64px;min-height:0;padding:3px 6px;font-size:13px">` : '';
@@ -440,6 +441,7 @@ a{color:var(--turf)}
     if (t.dataset.open) { const k = race.id + ':' + t.dataset.open; open[k] = !open[k]; render(); return; }
     if (t.dataset.sort) { sortKey = t.dataset.sort; render(); return; }
     if (t.dataset.alloc) { p.alloc = t.dataset.alloc; save(); render(); return; }
+    if (t.dataset.prioopen) { prioOpen = !prioOpen; render(); return; }
     if (t.dataset.prioreset) { store.prio = DEF.slice(); save(); render(); return; }
     if (t.dataset.up || t.dataset.down) {
       const o = prio().slice(), k = t.dataset.up || t.dataset.down, i = o.indexOf(k), j = t.dataset.up ? i - 1 : i + 1;
