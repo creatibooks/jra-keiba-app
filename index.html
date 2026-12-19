@@ -351,7 +351,7 @@ a{color:var(--turf)}
       const sc = A && A.scores && A.scores[e.umaban];
       const cm = A && A.horses[e.umaban] ? `<span class="cm">${esc(A.horses[e.umaban])}</span>` : '';
       if (isOpen) {
-        det = `<div class="det">${sc ? `<div class="small mute" style="margin-bottom:6px">評価の内訳（点）: ${Object.entries(sc.parts).filter(([k,v]) => v != null).map(([k,v]) => PL[k] + ' ' + v).join(' ・ ')}</div>` : ''}<div class="facts">${facts(race, e).map(([a, b]) => `<span class="chip">${esc(a)}${b ? ' ' + esc(b) : ''}</span>`).join('')}</div>
+        det = `<div class="det">${sc ? `<div class="small mute" style="margin-bottom:6px">評価の内訳（点）: ${Object.entries(sc.parts).filter(([k,v]) => v != null).sort((x, y) => { const o = prio(), i = o.indexOf(x[0]), j = o.indexOf(y[0]); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); }).map(([k,v]) => PL[k] + ' ' + v).join(' ・ ')}</div>` : ''}<div class="facts">${facts(race, e).map(([a, b]) => `<span class="chip">${esc(a)}${b ? ' ' + esc(b) : ''}</span>`).join('')}</div>
         <table class="pv"><tr><th></th><th>日付・レース</th><th>着</th><th>人気</th><th>距離</th><th>馬場</th></tr>
         ${e.prev.map(p => `<tr><td>${esc(p.label)}</td><td>${esc(p.date.slice(5).replace('-', '/'))} ${esc(p.venue_race)}<br><span class="mute">${esc(strip(p.jockey))} ${p.weight_carried ?? ''}kg ${esc(p.time || '')}</span></td>
         <td>${fin(p)}</td><td class="num">${p.popularity ?? '—'}</td><td>${esc(p.distance)}</td><td>${esc(p.going || '')}</td></tr>`).join('')}</table>
