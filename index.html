@@ -422,6 +422,27 @@ a{color:var(--turf)}
 
   const w5of = d => { const ids = data.win5 && data.win5[d]; return ids ? ids.map(id => data.races.find(r => r.id === id) || null) : null; };
   const top5 = race => { const C = calc(race); if (!C) return []; return race.entries.filter(e => C[e.umaban]).sort((a, b) => C[b.umaban].total - C[a.umaban].total).slice(0, 5).map(e => ({e, t: C[e.umaban].total})); };
+  /* WIN5の配当目安: 選んだ馬の単勝オッズの積。払戻率70%（単勝80%）で補正した目安で、実際の配当とは異なる（キャリーオーバー・買われ方の偏りは含まない）。 */
+  const oddsOf = (race, e) => e.odds != null ? e.odds : (planOf(race.id).odds || {})[e.umaban] || null;
+  function w5calc(legs, sel, budget, mode) {
+    const L = legs.map((r, k) => r ? (sel[k + 1] || []).map(u => { const e = r.entries.find(x => x.umaban === u); return e ? {u, o: oddsOf(r, e)} : null; }).filter(Boolean) : []);
+    const N = L.reduce((a, b) => a * b.length, 1);
+    if (!N || L.some(a => !a.length)) return {N: 0, L};
+    const out = {N, L, U: Math.floor(budget / 100)};
+    if (L.some(a => a.some(x => !x.o))) { out.noOdds = true; return out; }
+    if (N > 3000) { out.many = true; return out; }
+    let cs = [[1, []]];
+    L.forEach(a => { const nx = []; cs.forEach(([m, k]) => a.forEach(x => nx.push([m * x.o / 0.8, [...k, x.u]]))); cs = nx; });
+    const C = cs.map(([m, k]) => ({key: k.join('-'), est: 70 * m, n: 1}));   // est=100円あたりの目安配当
+    if (N > out.U) { out.over = true; return out; }
+    if (mode === 'even') { const b = Math.floor(out.U / N); C.forEach(c => { c.n = b; }); }
+    else { let rest = out.U - N; while (rest-- > 0) { let m = C[0]; for (const c of C) if (c.est * c.n < m.est * m.n) m = c; m.n++; } }
+    C.forEach(c => { c.pay = c.est * c.n; });
+    out.C = C; out.spend = C.reduce((a, c) => a + c.n * 100, 0);
+    out.gami = C.filter(c => c.pay < out.spend).length;
+    out.min = Math.min(...C.map(c => c.pay)); out.max = Math.max(...C.map(c => c.pay));
+    return out;
+  }
   function w5View(d) {
     const legs = w5of(d); if (!legs) return listView();
     const sel = ((store.w5 ||= {})[d] ||= {});
@@ -436,7 +457,31 @@ a{color:var(--turf)}
         ${T.length ? T.map(({e, t}, i) => { const wk = WAKU[e.waku] || ['#fff', '#000']; return `<button class="w5row" data-w5pick="${k + 1}:${e.umaban}:${d}" aria-pressed="${a.includes(e.umaban)}"><span class="ck">${a.includes(e.umaban) ? '✓' : ''}</span><span class="un num" style="background:${wk[0]};color:${wk[1]}">${e.umaban}</span><span><b>${i + 1}位 ${esc(e.horse)}</b><span class="s">${esc(e.jockey)}${e.popularity ? ' ・ ' + e.popularity + '番人気' : ''}${(anaOf(r)?.horses || {})[e.umaban] ? ' ・ ' + esc(anaOf(r).horses[e.umaban]) : ''}</span></span><span class="od num">${t.toFixed(0)}<small>点</small></span></button>`; }).join('') : '<p class="small mute">評価データがありません。</p>'}
         <a class="small" href="#r-${data.races.indexOf(r)}">このレースの詳細を見る →</a></section>`;
     });
-    h += `<div class="w5sum">${combos ? `組み合わせ ${combos.toLocaleString('ja-JP')}点 ＝ ${yen(combos * 100)}` : '全レースで1頭以上選ぶと、点数と金額が出ます'}</div>`;
+    const opt = ((store.w5opt ||= {})[d] ||= {budget: 10000, mode: 'even'}), R = w5calc(legs, sel, opt.budget, opt.mode);
+    const yenR = n => yen(Math.round(n / 100) * 100);
+    h += `<section class="panel"><span class="lbl">予算と配分</span>
+      <div class="row"><input class="inp" id="w5bud" inputmode="numeric" value="${opt.budget}" aria-label="予算（円）"><span class="mute small">円（100円単位）</span></div>
+      <div class="row" style="margin-top:8px">${[3000, 5000, 10000, 20000].map(b => `<button class="pill" data-w5bud="${b}:${d}" aria-pressed="${opt.budget === b}">${yen(b)}</button>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><button class="pill" data-w5mode="even:${d}" aria-pressed="${opt.mode === 'even'}">全点同額（入力が楽）</button><button class="pill" data-w5mode="bal:${d}" aria-pressed="${opt.mode === 'bal'}">配当をそろえる（ガミ回避寄り）</button></div></section>`;
+    let sum, body = '';
+    if (!R.N) sum = '全レースで1頭以上選ぶと、点数と配当の目安が出ます';
+    else if (R.noOdds) sum = `組み合わせ ${R.N.toLocaleString('ja-JP')}点 ＝ ${yen(R.N * 100)}（単勝オッズ未発表のため配当目安は出せません）`;
+    else if (R.many) sum = `組み合わせ ${R.N.toLocaleString('ja-JP')}点は多すぎます（3,000点まで）`;
+    else if (R.over) sum = `組み合わせ ${R.N.toLocaleString('ja-JP')}点 ＝ ${yen(R.N * 100)} で予算オーバー。あと${R.N - R.U}点以上減らすか、予算を上げてください`;
+    else {
+      sum = `${R.N.toLocaleString('ja-JP')}点 ・ 合計 ${yen(R.spend)}${opt.mode === 'even' ? ` ・ 1点 ${yen(R.C[0].n * 100)}` : ''}`;
+      const srt = R.C.slice().sort((a, b) => b.pay - a.pay), lo = srt.slice(-5).reverse();
+      const row = c => `<tr><td class="num">${c.key}</td><td class="num">${yen(c.n * 100)}</td><td class="num" style="${c.pay < R.spend ? 'color:var(--clay)' : ''}">${yenR(c.pay)}</td></tr>`;
+      body = `<section class="panel"><span class="lbl">配当の目安（的中時）</span>
+        <p class="small mute" style="margin:0 0 6px">選んだ馬の単勝オッズから計算した目安です。実際の配当とは大きく違うことがあります。</p>
+        <p style="margin:0 0 8px;font-weight:700">最小 ${yenR(R.min)} 〜 最大 ${yenR(R.max)} ／ 払戻が合計${yen(R.spend)}を下回る（ガミ）組み合わせ ${R.gami}/${R.N}点</p>
+        <table class="tbl"><tr><th>馬番（1〜5レース目）</th><th>金額</th><th>配当目安</th></tr>${srt.slice(0, 10).map(row).join('')}
+        ${srt.length > 15 ? `<tr><td colspan="3" class="mute small">…配当が低い方の5点</td></tr>${lo.map(row).join('')}` : srt.slice(10).map(row).join('')}</table></section>`;
+    }
+    const lines = legs.map((r, k) => `${k + 1}R目 ${r ? r.course + r.race_no + 'R' : '未取得'}: ${(sel[k + 1] || []).slice().sort((a, b) => a - b).join(',') || '（未選択）'}`);
+    if (R.C) { lines.push(`${R.N}点 合計${R.spend}円`); if (opt.mode === 'even') lines.push(`1点${R.C[0].n * 100}円`); else { lines.push('--- 組み合わせ ×金額 ---'); R.C.forEach(c => lines.push(`${c.key} ×${c.n * 100}円`)); } }
+    h += body + `<section class="panel"><span class="lbl">買い目のまとめ</span><textarea class="memo" id="w5txt" readonly style="min-height:96px;margin-top:0">${esc(lines.join('\n'))}</textarea><button class="btn sub" data-w5copy="1">コピーする</button></section>`;
+    h += `<div class="w5sum">${sum}</div>`;
     $app.innerHTML = h;
   }
   function raceView(i) {
@@ -466,6 +511,9 @@ a{color:var(--turf)}
     const t = ev.target.closest('button'); if (!t) return;
     const i = cur(), race = data.races[i];
     if (t.dataset.w5) { location.hash = 'w5-' + t.dataset.w5; return; }
+    if (t.dataset.w5bud) { const [b, d] = t.dataset.w5bud.split(':'); ((store.w5opt ||= {})[d] ||= {mode: 'even'}).budget = +b; save(); render(); return; }
+    if (t.dataset.w5mode) { const [m, d] = t.dataset.w5mode.split(':'); ((store.w5opt ||= {})[d] ||= {budget: 10000}).mode = m; save(); render(); return; }
+    if (t.dataset.w5copy) { const ta = document.getElementById('w5txt'); ta.select(); try { navigator.clipboard.writeText(ta.value); } catch (e) { try { document.execCommand('copy'); } catch (e2) {} } t.textContent = 'コピーしました'; return; }
     if (t.dataset.w5pick) { const [k, u, d] = t.dataset.w5pick.split(':'), a = (((store.w5 ||= {})[d] ||= {})[k] ||= []), j = a.indexOf(+u); j >= 0 ? a.splice(j, 1) : a.push(+u); save(); const y = scrollY; render(); scrollTo(0, y); return; }
     if (t.dataset.go != null) { tab = 'horses'; location.hash = 'r-' + t.dataset.go; return; }
     if (!race) return;
@@ -527,6 +575,10 @@ a{color:var(--turf)}
     const p = planOf(race.id), v = parseFloat(t.value);
     if (v > 0) p.odds[t.dataset.oi] = v; else delete p.odds[t.dataset.oi];
     save(); render();
+  });
+  $app.addEventListener('change', ev => {
+    const t = ev.target, w = (location.hash.match(/^#w5-(\d{4}-\d{2}-\d{2})$/) || [])[1];
+    if (t.id === 'w5bud' && w) { ((store.w5opt ||= {})[w] ||= {mode: 'even'}).budget = Math.max(100, Math.floor((+t.value || 0) / 100) * 100); save(); render(); }
   });
   addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 
