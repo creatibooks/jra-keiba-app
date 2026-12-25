@@ -109,6 +109,15 @@ a{color:var(--turf)}
 .pw{font-size:12.5px;color:var(--gold);font-weight:700}
 .ud{border:1px solid var(--line);background:none;border-radius:8px;height:30px;color:var(--mute);font-size:11px}.ud:disabled{opacity:.3}
 .foot{margin-top:22px;font-size:12.5px;color:var(--mute)}
+.w5card{border-color:var(--gold);background:var(--gold-soft)}
+.w5card .rno{color:var(--gold);font-size:15px}
+.w5leg{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 10px}
+.w5leg h3{font-size:14px;margin:0 0 6px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.w5row{display:grid;grid-template-columns:auto 34px 1fr auto;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);padding:8px 0;cursor:pointer}
+.w5row .ck{width:26px;height:26px;border-radius:7px;border:1.5px solid var(--line);display:grid;place-items:center;font-weight:700;color:var(--turf-ink)}
+.w5row[aria-pressed="true"] .ck{background:var(--turf);border-color:var(--turf)}
+.w5row b{display:block;font-size:14.5px}.w5row span.s{display:block;font-size:12.5px;color:var(--mute)}
+.w5sum{position:sticky;bottom:0;background:var(--panel);border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin:10px 0 0;font-weight:700}
 .empty{text-align:center;color:var(--mute);padding:28px 12px}
 </style>
 </head>
@@ -310,6 +319,8 @@ a{color:var(--turf)}
     if (data.missing.length) h += `<div class="banner">取得できなかったレース: ${data.missing.map(m => esc(m.race_id.replace(/^[\d-]+_/, '').replace('_', ' ') + 'R')).join('、')}</div>`;
     Object.keys(byDate).sort().forEach(d => {
       h += `<div class="day">${+d.slice(5, 7)}月${+d.slice(8)}日（${wd(d)}）</div>`;
+      if (w5of(d)) { const n = (store.w5 && store.w5[d] ? Object.values(store.w5[d]).filter(a => a.length).length : 0);
+        h += `<button class="card w5card" data-w5="${d}"><div class="rno num">W5</div><div class="nm">WIN5（5レース）</div><div><div class="chips"><span class="chip">各レース評価上位5頭から選ぶ</span>${n ? `<span class="chip mark">選択${n}/5</span>` : ''}</div></div></button>`; }
       Object.entries(byDate[d]).forEach(([course, rs]) => {
         h += `<div class="course"><h2>${esc(course)}</h2></div>`;
         rs.forEach(([r, i]) => {
@@ -321,6 +332,7 @@ a{color:var(--turf)}
             <span class="chip">${r.entries.length}頭</span>
             <span class="chip ${r.going ? '' : 'warn'}">${esc(r.going || '馬場未発表')}</span>
             <span class="chip ${noOdds ? 'warn' : 'ok'}">${noOdds ? 'オッズ未発表' : 'オッズあり'}</span>
+            ${r.win5 ? `<span class="chip mark">WIN5 ${r.win5}</span>` : ''}
             ${mk ? `<span class="chip mark">印${mk}頭</span>` : ''}</div></div></button>`;
         });
       });
@@ -408,6 +420,25 @@ a{color:var(--turf)}
     return h;
   }
 
+  const w5of = d => { const ids = data.win5 && data.win5[d]; return ids ? ids.map(id => data.races.find(r => r.id === id) || null) : null; };
+  const top5 = race => { const C = calc(race); if (!C) return []; return race.entries.filter(e => C[e.umaban]).sort((a, b) => C[b.umaban].total - C[a.umaban].total).slice(0, 5).map(e => ({e, t: C[e.umaban].total})); };
+  function w5View(d) {
+    const legs = w5of(d); if (!legs) return listView();
+    const sel = ((store.w5 ||= {})[d] ||= {});
+    let combos = 1, h = `<a class="back" href="#">← レース一覧</a><section class="head"><h2 style="font-size:17px">WIN5 ${+d.slice(5, 7)}月${+d.slice(8)}日（${wd(d)}）</h2>
+      <p class="small mute" style="margin:6px 0 0">各レースの評価上位5頭から、買う馬を選びます（評価は「評価の重み」の並び順に連動）。購入はIPATなどで自分で行ってください。</p></section>`;
+    legs.forEach((r, k) => {
+      if (!r) { combos = 0; h += `<section class="w5leg"><h3>${k + 1}レース目 <span class="chip warn">未取得</span></h3></section>`; return; }
+      const a = sel[k + 1] || (sel[k + 1] = []), T = top5(r), noOdds = r.entries.every(e => e.odds == null);
+      combos *= a.length;
+      h += `<section class="w5leg"><h3><span>${k + 1}レース目 ${esc(r.course)}${r.race_no}R ${esc(r.name)}</span><span class="num mute">${esc(r.post_time || '')}</span></h3>
+        <div class="chips" style="margin-bottom:4px"><span class="chip">${r.entries.length}頭</span><span class="chip ${noOdds ? 'warn' : 'ok'}">${noOdds ? 'オッズ未発表' : 'オッズあり'}</span><span class="chip mark">選択${a.length}頭</span></div>
+        ${T.length ? T.map(({e, t}, i) => { const wk = WAKU[e.waku] || ['#fff', '#000']; return `<button class="w5row" data-w5pick="${k + 1}:${e.umaban}:${d}" aria-pressed="${a.includes(e.umaban)}"><span class="ck">${a.includes(e.umaban) ? '✓' : ''}</span><span class="un num" style="background:${wk[0]};color:${wk[1]}">${e.umaban}</span><span><b>${i + 1}位 ${esc(e.horse)}</b><span class="s">${esc(e.jockey)}${e.popularity ? ' ・ ' + e.popularity + '番人気' : ''}${(anaOf(r)?.horses || {})[e.umaban] ? ' ・ ' + esc(anaOf(r).horses[e.umaban]) : ''}</span></span><span class="od num">${t.toFixed(0)}<small>点</small></span></button>`; }).join('') : '<p class="small mute">評価データがありません。</p>'}
+        <a class="small" href="#r-${data.races.indexOf(r)}">このレースの詳細を見る →</a></section>`;
+    });
+    h += `<div class="w5sum">${combos ? `組み合わせ ${combos.toLocaleString('ja-JP')}点 ＝ ${yen(combos * 100)}` : '全レースで1頭以上選ぶと、点数と金額が出ます'}</div>`;
+    $app.innerHTML = h;
+  }
   function raceView(i) {
     const race = data.races[i];
     if (!race) return listView();
@@ -415,7 +446,7 @@ a{color:var(--turf)}
     $app.innerHTML = `<a class="back" href="#">← レース一覧</a>
       <section class="head"><div class="t"><h2 style="font-size:17px">${esc(race.course)}${race.race_no}R ${esc(race.name)}</h2><span class="num mute">${esc(race.post_time || '')}</span></div>
       <p class="small mute" style="margin:6px 0 8px">${esc(race.conditions)}</p>
-      <div class="chips"><span class="chip">${esc(race.weather || '天候未発表')}</span><span class="chip ${race.going ? '' : 'warn'}">${esc(race.going || '馬場未発表')}</span>
+      <div class="chips">${race.win5 ? `<span class="chip mark">WIN5 ${race.win5}レース目</span>` : ''}<span class="chip">${esc(race.weather || '天候未発表')}</span><span class="chip ${race.going ? '' : 'warn'}">${esc(race.going || '馬場未発表')}</span>
       <span class="chip ${noOdds ? 'warn' : 'ok'}">${noOdds ? 'オッズ未発表' : 'オッズあり'}</span>
       <span class="chip warn">出馬表コピー ${jst(race.source_time)}時点</span></div>
       ${noOdds || !race.going ? '<p class="small" style="margin:8px 0 0;color:var(--clay)">このコピーは古く、オッズや馬場が反映されていません。買う直前に、JRAの公式画面で確認してください。</p>' : ''}</section>
@@ -427,12 +458,15 @@ a{color:var(--turf)}
   /* ---- 操作 ---- */
   const cur = () => +(location.hash.match(/^#r-(\d+)$/) || [])[1];
   function render() {
-    const i = cur();
+    const i = cur(), w = (location.hash.match(/^#w5-(\d{4}-\d{2}-\d{2})$/) || [])[1];
+    if (w) return w5View(w);
     Number.isInteger(i) && data.races[i] ? raceView(i) : listView();
   }
   $app.addEventListener('click', ev => {
     const t = ev.target.closest('button'); if (!t) return;
     const i = cur(), race = data.races[i];
+    if (t.dataset.w5) { location.hash = 'w5-' + t.dataset.w5; return; }
+    if (t.dataset.w5pick) { const [k, u, d] = t.dataset.w5pick.split(':'), a = (((store.w5 ||= {})[d] ||= {})[k] ||= []), j = a.indexOf(+u); j >= 0 ? a.splice(j, 1) : a.push(+u); save(); const y = scrollY; render(); scrollTo(0, y); return; }
     if (t.dataset.go != null) { tab = 'horses'; location.hash = 'r-' + t.dataset.go; return; }
     if (!race) return;
     const p = planOf(race.id);
