@@ -133,13 +133,14 @@ a{color:var(--turf)}
     <div class="mute small" id="meta">データを読み込み中…</div>
   </header>
   <div id="app"></div>
+  <p class="foot" style="margin-bottom:0">アプリの最終更新: <span id="appver">2026/12/27 06:08</span></p>
   <p class="foot">印と予算の入力は、この端末のブラウザにだけ残ります。予想や的中を保証するものではありません。馬券は余裕のある範囲で、購入はIPATなどで自分で行ってください。</p>
 </div>
 <script>
 (() => {
   const TYPES = [
     {id:'tan', name:'単勝', k:1}, {id:'fuku', name:'複勝', k:1},
-    {id:'umaren', name:'馬連', k:2}, {id:'wide', name:'ワイド', k:2},
+    {id:'umaren', name:'馬連', k:2}, {id:'wide', name:'ワイド', k:2}, {id:'umatan', name:'馬単', k:2, ordered:true},
     {id:'san', name:'三連複', k:3}, {id:'sanrentan', name:'三連単', k:3, ordered:true}
   ];
   const MARKS = ['', '①', '②', '③'];
@@ -172,11 +173,11 @@ a{color:var(--turf)}
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const yen = n => '¥' + n.toLocaleString('ja-JP');
   const jst = iso => iso ? new Date(iso).toLocaleString('ja-JP', {timeZone:'Asia/Tokyo', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '不明';
-  const wd = d => '日月火水木金土'[new Date(d + 'T00:00:00+09:00').getDay()];
+  const wd = d => new Date(d + 'T12:00:00+09:00').toLocaleDateString('ja-JP', {timeZone: 'Asia/Tokyo', weekday: 'short'});
 
   function planOf(id) {
-    if (!store.plan[id]) store.plan[id] = {budget:1000, on:{tan:true, wide:true}, share:{tan:50, fuku:50, umaren:50, wide:50, san:50}};
-    const pl = store.plan[id]; if (pl.share.sanrentan == null) pl.share.sanrentan = 50; if (!pl.alloc) pl.alloc = 'even'; if (!pl.odds) pl.odds = {}; if (!pl.sel) pl.sel = {};
+    if (!store.plan[id]) store.plan[id] = {budget:1000, on:{tan:true, wide:true}, share:{tan:50, fuku:50, umaren:50, wide:50, umatan:50, san:50}};
+    const pl = store.plan[id]; if (pl.share.sanrentan == null) pl.share.sanrentan = 50; if (pl.share.umatan == null) pl.share.umatan = 50; if (!pl.alloc) pl.alloc = 'even'; if (!pl.odds) pl.odds = {}; if (!pl.sel) pl.sel = {};
     return pl;
   }
   const marksOf = id => { const m = store.marks[id] || (store.marks[id] = {}); for (const k in m) if (m[k] > 3) delete m[k]; return m; };
@@ -231,8 +232,7 @@ a{color:var(--turf)}
     const k = type.k;
     if (type.ordered) { // フォーメーション: 1着=①、2着=①②、3着=①②③
       const out = [];
-      pk.filter(a => a.rank === 1).forEach(a => pk.filter(b => b !== a && b.rank <= 2).forEach(b =>
-        pk.filter(c => c !== a && c !== b && c.rank <= 3).forEach(c => out.push([a, b, c]))));
+      (function go(i, acc) { if (i === k) { out.push(acc); return; } pk.filter(q => !acc.includes(q) && (i === 0 ? q.rank === 1 : q.rank <= i + 1)).forEach(q => go(i + 1, [...acc, q])); })(0, []);
       return out.sort((x, y) => x.reduce((q, z) => q + z.rank, 0) - y.reduce((q, z) => q + z.rank, 0));
     }
     if (k === 1) return pk.map(p => [p]);
@@ -258,17 +258,18 @@ a{color:var(--turf)}
     return {items:combos.slice(0, use).map((c, i) => ({c, yen:(1 + extra[i]) * 100})), dropped:n - use};
   }
   /* 単勝オッズから他の券種のオッズを推定（ハヴィル式。あくまで目安） */
-  const RATE = {fuku:0.8, umaren:0.775, wide:0.775, san:0.75, sanrentan:0.725};
+  const RATE = {fuku:0.8, umaren:0.775, wide:0.775, umatan:0.75, san:0.75, sanrentan:0.725};
   const keyOf = us => [...us].sort((a, b) => a - b).join('-');
   function estimate(race) {
     const es = race.entries;
     if (!es.length || !es.every(e => e.odds > 0)) return null;
     const inv = es.map(e => 1 / e.odds), S = inv.reduce((a, b) => a + b, 0), pr = inv.map(x => x / S);
-    const n = es.length, fu = new Array(n).fill(0), pair = {}, trio = {}, wide = {}, tri3 = {};
+    const n = es.length, fu = new Array(n).fill(0), pair = {}, trio = {}, wide = {}, tri3 = {}, uma = {};
     for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
       if (b === a) continue;
       const pab = pr[a] * pr[b] / (1 - pr[a]);
       pair[keyOf([es[a].umaban, es[b].umaban])] = (pair[keyOf([es[a].umaban, es[b].umaban])] || 0) + pab;
+      uma[es[a].umaban + '-' + es[b].umaban] = pab;
       for (let c = 0; c < n; c++) {
         if (c === a || c === b) continue;
         const pp = pab * pr[c] / (1 - pr[a] - pr[b]);
@@ -280,7 +281,7 @@ a{color:var(--turf)}
       }
     }
     const fuku = {}; es.forEach((e, i) => { fuku[e.umaban] = fu[i]; });
-    return {fuku, umaren: pair, wide, san: trio, sanrentan: tri3};
+    return {fuku, umaren: pair, wide, umatan: uma, san: trio, sanrentan: tri3};
   }
   function estOdds(est, type, c) {
     if (!est) return null;
@@ -355,8 +356,10 @@ a{color:var(--turf)}
     data.races.forEach((r, i) => ((byDate[r.date] ||= {})[r.course] ||= []).push([r, i]));
     let h = '';
     if (data.missing.length) h += `<div class="banner">取得できなかったレース: ${data.missing.map(m => esc(m.race_id.replace(/^[\d-]+_/, '').replace('_', ' ') + 'R')).join('、')}</div>`;
-    Object.keys(byDate).sort().forEach(d => {
-      h += `<div class="day">${+d.slice(5, 7)}月${+d.slice(8)}日（${wd(d)}）</div>`;
+    const td = new Date().toLocaleDateString('sv-SE', {timeZone: 'Asia/Tokyo'}), ds = Object.keys(byDate).sort();
+    const days = [...ds.filter(d => d === td), ...ds.filter(d => d > td), ...ds.filter(d => d < td).reverse()];   // 当日 → これから（日付順）→ 過去（新しい順）
+    days.forEach(d => {
+      h += `<div class="day">${+d.slice(5, 7)}月${+d.slice(8)}日（${wd(d)}）${d === td ? ' <span class="chip mark">今日</span>' : d < td ? ' <span class="chip">終了</span>' : ''}</div>`;
       if (w5of(d)) { const n = (store.w5 && store.w5[d] ? Object.values(store.w5[d]).filter(a => a.length).length : 0);
         h += `<button class="card w5card" data-w5="${d}"><div class="rno num">W5</div><div class="nm">WIN5（5レース）</div><div><div class="chips"><span class="chip">各レース評価上位5頭から選ぶ</span>${n ? `<span class="chip mark">選択${n}/5</span>` : ''}</div></div></button>`; }
       Object.entries(byDate[d]).forEach(([course, rs]) => {
@@ -427,9 +430,9 @@ a{color:var(--turf)}
     const n = explicitCombos(race, t, p).length;
     const desc = s.mode === 'box' ? `選んだ馬から${k}頭の全組み合わせ${t.ordered ? '（着順も入れ替え）' : ''}。`
       : s.mode === 'nagashi' ? (t.ordered ? '軸1頭の着順を決めて、相手と組み合わせます。「マルチ」なら軸がどの着順でもOK。' : `軸は${axMax(t) > 1 ? '1〜' + axMax(t) : '1'}頭。軸と相手の組み合わせ。`)
-      : (t.ordered ? '1着・2着・3着の列ごとに選んだ馬の組み合わせ（同じ馬は重ねません）。' : `${cn.slice(0, k).join('・')}の列ごとに選んだ馬の組み合わせ（順番は問わず、同じ組は1点）。`);
+      : (t.ordered ? `${cn.slice(0, k).join('・')}の列ごとに選んだ馬の組み合わせ（同じ馬は重ねません）。` : `${cn.slice(0, k).join('・')}の列ごとに選んだ馬の組み合わせ（順番は問わず、同じ組は1点）。`);
     h += `<p class="small mute" style="margin:0">${desc}</p>`;
-    if (s.mode === 'nagashi' && t.ordered) h += `<div class="row" style="margin:8px 0 0"><span class="small mute">軸の着順</span>${[1, 2, 3].map(q => `<button class="pill" data-sx="${t.id}:pos:${q}" aria-pressed="${!s.multi && s.pos === q}" ${s.multi ? 'disabled' : ''}>${q}着</button>`).join('')}<button class="pill" data-sx="${t.id}:multi" aria-pressed="${!!s.multi}">マルチ</button></div>`;
+    if (s.mode === 'nagashi' && t.ordered) h += `<div class="row" style="margin:8px 0 0"><span class="small mute">軸の着順</span>${Array.from({length: k}, (_, i) => i + 1).map(q => `<button class="pill" data-sx="${t.id}:pos:${q}" aria-pressed="${!s.multi && s.pos === q}" ${s.multi ? 'disabled' : ''}>${q}着</button>`).join('')}<button class="pill" data-sx="${t.id}:multi" aria-pressed="${!!s.multi}">マルチ</button></div>`;
     h += `<div class="row" style="margin:8px 0 0"><button class="pill" data-sa="${t.id}:marks">印の馬を選択</button><button class="pill" data-sa="${t.id}:all">全頭</button><button class="pill" data-sa="${t.id}:clear">クリア</button></div>
       <div class="sphead" style="--cols:${cols.length}"><span></span><span></span>${cols.map(c => `<span>${c}</span>`).join('')}</div>
       ${race.entries.map(e => { const wk = WAKU[e.waku] || ['#fff', '#000'], mk = m[e.umaban] > 0 ? MARKS[m[e.umaban]] : '';
@@ -449,7 +452,7 @@ a{color:var(--turf)}
       ${TYPES.map(t => `<div class="bt"><button class="pill" data-type="${t.id}" aria-pressed="${!!p.on[t.id]}">${t.name}</button>
         <input type="range" min="10" max="100" step="10" value="${p.share[t.id]}" data-share="${t.id}" ${p.on[t.id] ? '' : 'disabled'} aria-label="${t.name}の比率">
         <span class="small mute num">${p.on[t.id] ? p.share[t.id] + '%' : '—'}</span></div>`).join('')}
-      <p class="small mute" style="margin:10px 0 0">印は①②③の順位の印です。馬連・ワイド・三連複・三連単は、買い方ごとの「選び方」で、印から／ボックス／ながし／フォーメーションを選べます（初期は「印から」）。「印から」では、馬連・ワイド・三連複は①が1頭なら軸流し、なければ印を付けた馬のボックス（三連複は①②まで固定）、三連単は1着=①、2着=①②、3着=①②③のフォーメーションです。印は「出走馬と印」のタブで付けます。</p></div>`;
+      <p class="small mute" style="margin:10px 0 0">印は①②③の順位の印です。馬連・ワイド・馬単・三連複・三連単は、買い方ごとの「選び方」で、印から／ボックス／ながし／フォーメーションを選べます（初期は「印から」）。「印から」では、馬連・ワイド・三連複は①が1頭なら軸流し、なければ印を付けた馬のボックス（三連複は①②まで固定）、馬単・三連単は1着=①、2着=①②（三連単は3着=①②③）のフォーメーションです。印は「出走馬と印」のタブで付けます。</p></div>`;
     TYPES.filter(t => multi(t) && p.on[t.id]).forEach(t => { h += pickPanel(race, p, t); });
     if (!pk.length && !TYPES.some(t => p.on[t.id] && explicit(p, t))) return h + '<p class="empty">「出走馬と印」で、買いたい馬に印を付けてください。</p>';
     let all = [], total = 0;
@@ -614,7 +617,7 @@ a{color:var(--turf)}
       else if (act === 'all') { s.a = all.slice(); s.b = all.slice(); s.c = all.slice(); if (s.mode === 'nagashi') s.a = []; }
       else if (s.mode === 'box') { s.a = mk(3); s.b = []; s.c = []; }
       else if (s.mode === 'nagashi') { s.a = race.entries.filter(e => m[e.umaban] === 1).map(e => e.umaban).slice(0, axMax(ty)); s.b = mk(3).filter(u => !s.a.includes(u)); s.c = []; }
-      else if (ty.k === 2) { s.a = mk(2); s.b = mk(3); s.c = []; }
+      else if (ty.k === 2) { s.a = mk(ty.ordered ? 1 : 2); s.b = mk(ty.ordered ? 2 : 3); s.c = []; }
       else { s.a = mk(1); s.b = mk(2); s.c = mk(3); }
       save(); const y = scrollY; render(); scrollTo(0, y); return;
     }
