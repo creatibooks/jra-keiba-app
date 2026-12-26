@@ -117,6 +117,11 @@ a{color:var(--turf)}
 .w5row .ck{width:26px;height:26px;border-radius:7px;border:1.5px solid var(--line);display:grid;place-items:center;font-weight:700;color:var(--turf-ink)}
 .w5row[aria-pressed="true"] .ck{background:var(--turf);border-color:var(--turf)}
 .w5row b{display:block;font-size:14.5px}.w5row span.s{display:block;font-size:12.5px;color:var(--mute)}
+.sprow{display:grid;grid-template-columns:34px 1fr repeat(var(--cols,1),52px);gap:8px;align-items:center;border-top:1px solid var(--line);padding:6px 0}
+.sprow b{display:block;font-size:14px}.sprow span.s{display:block;font-size:12px;color:var(--mute)}
+.spb{height:34px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--mute);font-weight:700;font-size:13px;cursor:pointer}
+.spb[aria-pressed="true"]{background:var(--turf);border-color:var(--turf);color:var(--turf-ink)}
+.sphead{display:grid;grid-template-columns:34px 1fr repeat(var(--cols,1),52px);gap:8px;font-size:12px;color:var(--mute);text-align:center;margin-top:8px}
 .w5sum{position:sticky;bottom:0;background:var(--panel);border:1px solid var(--gold);border-radius:12px;padding:10px 12px;margin:10px 0 0;font-weight:700}
 .empty{text-align:center;color:var(--mute);padding:28px 12px}
 </style>
@@ -171,7 +176,7 @@ a{color:var(--turf)}
 
   function planOf(id) {
     if (!store.plan[id]) store.plan[id] = {budget:1000, on:{tan:true, wide:true}, share:{tan:50, fuku:50, umaren:50, wide:50, san:50}};
-    const pl = store.plan[id]; if (pl.share.sanrentan == null) pl.share.sanrentan = 50; if (!pl.alloc) pl.alloc = 'even'; if (!pl.odds) pl.odds = {};
+    const pl = store.plan[id]; if (pl.share.sanrentan == null) pl.share.sanrentan = 50; if (!pl.alloc) pl.alloc = 'even'; if (!pl.odds) pl.odds = {}; if (!pl.sel) pl.sel = {};
     return pl;
   }
   const marksOf = id => { const m = store.marks[id] || (store.marks[id] = {}); for (const k in m) if (m[k] > 3) delete m[k]; return m; };
@@ -189,7 +194,23 @@ a{color:var(--turf)}
     arr.forEach((x, i) => kcomb(arr.slice(i + 1), k - 1).forEach(r => out.push([x, ...r])));
     return out;
   }
-  function combosOf(type, pk) {
+  /* 馬連・ワイドの選び方: marks=印から（従来）/ box=ボックス / nagashi=軸1頭＋相手 / form=フォーメーション（1頭目×2頭目） */
+  const SELMODES = [['marks', '印から'], ['box', 'ボックス'], ['nagashi', 'ながし'], ['form', 'フォーメーション']];
+  const selOf = (p, id) => (p.sel[id] ||= {mode: 'marks', a: [], b: []});
+  const explicit = (p, t) => t.k === 2 && !t.ordered && selOf(p, t.id).mode !== 'marks';
+  function explicitCombos(race, t, p) {
+    const s = selOf(p, t.id), m = marksOf(race.id), by = {};
+    race.entries.forEach(e => { by[e.umaban] = {e, rank: m[e.umaban] > 0 ? m[e.umaban] : 9}; });
+    const A = s.a.filter(u => by[u]), B = s.b.filter(u => by[u]), seen = {}, out = [];
+    const add = (x, y) => { if (x === y) return; const key = keyOf([x, y]); if (seen[key]) return; seen[key] = 1; out.push([by[x], by[y]]); };
+    if (s.mode === 'box') kcomb(A, 2).forEach(([x, y]) => add(x, y));
+    else if (s.mode === 'nagashi') A.slice(0, 1).forEach(x => B.forEach(y => add(x, y)));
+    else A.forEach(x => B.forEach(y => add(x, y)));
+    const pop = c => c.reduce((q, z) => q + (z.e.popularity ?? 99), 0);
+    return out.sort((a, b) => a.reduce((q, z) => q + z.rank, 0) - b.reduce((q, z) => q + z.rank, 0) || pop(a) - pop(b));
+  }
+  function combosOf(type, pk, race, plan) {
+    if (race && plan && explicit(plan, type)) return explicitCombos(race, type, plan);
     const k = type.k;
     if (type.ordered) { // フォーメーション: 1着=①、2着=①②、3着=①②③
       const out = [];
@@ -256,7 +277,7 @@ a{color:var(--turf)}
     const totalUnits = Math.floor(p.budget / 100), T = totalUnits * 100;
     const perType = on.length ? largest(totalUnits, on.map(t => p.share[t.id])) : [];
     return on.map((t, i) => {
-      let combos = combosOf(t, pk), weights = combos.map(() => 1), mode = '均等', odds = null, avoided = 0, feasible = null;
+      let combos = combosOf(t, pk, race, p), weights = combos.map(() => 1), mode = '均等', odds = null, avoided = 0, feasible = null;
       const safe = p.alloc === 'safe';
       if (safe) {
         odds = combos.map(c => t.id === 'tan' ? c[0].e.odds : (p.odds[t.id + ':' + labelOf(t, c)] > 0 ? p.odds[t.id + ':' + labelOf(t, c)] : estOdds(est, t, c)));
@@ -378,6 +399,21 @@ a{color:var(--turf)}
     return prioPanel() + sortBar + rows;
   }
 
+  function pickPanel(race, p, t) {
+    const s = selOf(p, t.id), m = marksOf(race.id);
+    let h = `<div class="panel"><h2>${t.name}の選び方</h2>
+      <div class="seg" style="grid-template-columns:repeat(4,1fr);margin:8px 0" role="group">${SELMODES.map(([k, n]) => `<button data-sm="${t.id}:${k}" aria-selected="${s.mode === k}" style="font-size:12.5px">${n}</button>`).join('')}</div>`;
+    if (s.mode === 'marks') return h + '<p class="small mute" style="margin:0">「出走馬と印」で付けた印から作ります。①が1頭なら軸流し、そうでなければ印を付けた馬のボックスです。軸と相手を自分で選びたいときは、ボックス／ながし／フォーメーションを選んでください。</p></div>';
+    const cols = s.mode === 'box' ? ['選択'] : s.mode === 'nagashi' ? ['軸', '相手'] : ['1頭目', '2頭目'];
+    const n = explicitCombos(race, t, p).length;
+    h += `<p class="small mute" style="margin:0">${s.mode === 'box' ? '選んだ馬から2頭ずつの全組み合わせ。' : s.mode === 'nagashi' ? '軸は1頭。軸と相手の組み合わせ。' : '1頭目の馬と2頭目の馬の組み合わせ（順番は問いません・同じ組は1点）。'}</p>
+      <div class="row" style="margin:8px 0 0"><button class="pill" data-sa="${t.id}:marks">印の馬を選択</button><button class="pill" data-sa="${t.id}:all">全頭</button><button class="pill" data-sa="${t.id}:clear">クリア</button></div>
+      <div class="sphead" style="--cols:${cols.length}"><span></span><span></span>${cols.map(c => `<span>${c}</span>`).join('')}</div>
+      ${race.entries.map(e => { const wk = WAKU[e.waku] || ['#fff', '#000'], mk = m[e.umaban] > 0 ? MARKS[m[e.umaban]] : '';
+        return `<div class="sprow" style="--cols:${cols.length}"><span class="un num" style="background:${wk[0]};color:${wk[1]}">${e.umaban}</span><span><b>${mk ? mk + ' ' : ''}${esc(e.horse)}</b><span class="s">${e.odds != null ? e.odds.toFixed(1) + '倍・' + e.popularity + '番人気' : esc(e.odds_note || 'オッズ未発表')}</span></span>${cols.map((c, ci) => `<button class="spb" data-sp="${t.id}:${ci ? 'b' : 'a'}:${e.umaban}" aria-pressed="${(ci ? s.b : s.a).includes(e.umaban)}" aria-label="${e.umaban}番 ${c}">${(ci ? s.b : s.a).includes(e.umaban) ? '✓' : ''}</button>`).join('')}</div>`; }).join('')}
+      <p style="margin:10px 0 0;font-weight:700">${n}点 ＝ ${yen(n * 100)}（1点100円のとき）</p></div>`;
+    return h;
+  }
   function planTab(race) {
     const p = planOf(race.id), pk = picked(race), plans = buildPlan(race);
     let h = `<div class="panel"><span class="lbl">予算（このレース）</span>
@@ -390,13 +426,14 @@ a{color:var(--turf)}
       ${TYPES.map(t => `<div class="bt"><button class="pill" data-type="${t.id}" aria-pressed="${!!p.on[t.id]}">${t.name}</button>
         <input type="range" min="10" max="100" step="10" value="${p.share[t.id]}" data-share="${t.id}" ${p.on[t.id] ? '' : 'disabled'} aria-label="${t.name}の比率">
         <span class="small mute num">${p.on[t.id] ? p.share[t.id] + '%' : '—'}</span></div>`).join('')}
-      <p class="small mute" style="margin:10px 0 0">印は①②③の順位の印です。①が1頭なら軸流し、なければ印を付けた馬のボックスで点数を作ります（三連複は①②まで固定）。三連単は、1着=①、2着=①②、3着=①②③のフォーメーションで、同じ印を複数の馬に付けると点数が増えます。印は「出走馬と印」のタブで付けます。</p></div>`;
-    if (!pk.length) return h + '<p class="empty">「出走馬と印」で、買いたい馬に印を付けてください。</p>';
+      <p class="small mute" style="margin:10px 0 0">印は①②③の順位の印です。馬連・ワイドは、上の「選び方」で、印から／ボックス／ながし／フォーメーションを選べます。三連複は、①が1頭なら軸流し、なければ印を付けた馬のボックスです。三連単は、1着=①、2着=①②、3着=①②③のフォーメーションで、同じ印を複数の馬に付けると点数が増えます。印は「出走馬と印」のタブで付けます。</p></div>`;
+    TYPES.filter(t => t.k === 2 && !t.ordered && p.on[t.id]).forEach(t => { h += pickPanel(race, p, t); });
+    if (!pk.length && !TYPES.some(t => p.on[t.id] && explicit(p, t))) return h + '<p class="empty">「出走馬と印」で、買いたい馬に印を付けてください。</p>';
     let all = [], total = 0;
     plans.forEach(pl => {
       h += `<div class="panel"><h2>${pl.type.name} <span class="small mute">${pl.mode}</span></h2>`;
       if (!pl.items.length) {
-        h += `<p class="small mute" style="margin:8px 0 0">${pl.combos ? '予算が足りず買い目を作れません（1点100円）。' : `印が足りません（${pl.type.k}頭以上に印が必要です）。`}</p></div>`;
+        h += `<p class="small mute" style="margin:8px 0 0">${pl.combos ? '予算が足りず買い目を作れません（1点100円）。' : explicit(p, pl.type) ? '買い目がありません。上の「選び方」で馬を選んでください。' : `印が足りません（${pl.type.k}頭以上に印が必要です）。`}</p></div>`;
         return;
       }
       const safe = p.alloc === 'safe';
@@ -410,7 +447,7 @@ a{color:var(--turf)}
           <td class="num mute small" style="text-align:right">${oin}${oin ? ' ' : ''}${od && !oin ? od.toFixed(1) + '倍 ' : ''}${pay != null ? `<span style="${gami ? 'color:var(--clay);font-weight:700' : ''}">${typed || pl.type.id === 'tan' ? '' : '≈'}${yen(pay)}${gami ? '（ガミ）' : ''}</span>` : ''}</td><td class="num">${yen(it.yen)}</td></tr>`;
         all.push(`${race.course}${race.race_no}R ${pl.type.name} ${lb} ${it.yen}円`); total += it.yen;
       });
-      h += `</table>${pl.avoided ? `<p class="small mute" style="margin:6px 0 0">オッズの低い${pl.avoided}点は、ガミになるため外しました。</p>` : ''}${pl.feasible === false ? '<p class="small" style="margin:6px 0 0;color:var(--clay)">この予算・買い方では、どの1点が当たってもガミになります。予算を下げるか、買い方を絞ってください。</p>' : ''}${pl.dropped ? `<p class="small mute" style="margin:6px 0 0">予算に合わせて、印が上位の${pl.items.length}点に絞りました（全${pl.combos}点）。</p>` : ''}</div>`;
+      h += `</table>${pl.avoided ? `<p class="small mute" style="margin:6px 0 0">オッズの低い${pl.avoided}点は、ガミになるため外しました。</p>` : ''}${pl.feasible === false ? '<p class="small" style="margin:6px 0 0;color:var(--clay)">この予算・買い方では、どの1点が当たってもガミになります。予算を下げるか、買い方を絞ってください。</p>' : ''}${pl.dropped ? `<p class="small mute" style="margin:6px 0 0">予算に合わせて、優先度（印の順位→人気）が高い${pl.items.length}点に絞りました（全${pl.combos}点）。</p>` : ''}</div>`;
     });
     h += `<div class="panel"><div class="tot num"><span>合計</span><span>${yen(total)}</span></div>
       <p class="small mute" style="margin:6px 0 0">予算 ${yen(p.budget)} のうち、使わない端数 ${yen(p.budget - total)}</p>
@@ -534,6 +571,22 @@ a{color:var(--turf)}
       const A = anaOf(race);
       if (A) { const m = {}; A.picks.forEach(p => { m[p.umaban] = p.mark; }); store.marks[race.id] = m; save(); render(); }
       return;
+    }
+    if (t.dataset.sm) { const [id, mode] = t.dataset.sm.split(':'), s = selOf(p, id); s.mode = mode; save(); const y = scrollY; render(); scrollTo(0, y); return; }
+    if (t.dataset.sp) {
+      const [id, col, u0] = t.dataset.sp.split(':'), u = +u0, s = selOf(p, id), a = s[col], j = a.indexOf(u);
+      if (s.mode === 'nagashi' && col === 'a') s.a = j >= 0 ? [] : [u]; else j >= 0 ? a.splice(j, 1) : a.push(u);
+      save(); const y = scrollY; render(); scrollTo(0, y); return;
+    }
+    if (t.dataset.sa) {
+      const [id, act] = t.dataset.sa.split(':'), s = selOf(p, id), m = marksOf(race.id), all = race.entries.map(e => e.umaban);
+      const mk = r => race.entries.filter(e => m[e.umaban] > 0 && m[e.umaban] <= r).map(e => e.umaban);
+      if (act === 'clear') { s.a = []; s.b = []; }
+      else if (act === 'all') { s.a = all.slice(); s.b = all.slice(); if (s.mode === 'nagashi') s.a = []; }
+      else if (s.mode === 'box') { s.a = mk(3); s.b = []; }
+      else if (s.mode === 'nagashi') { const ax = race.entries.filter(e => m[e.umaban] === 1).map(e => e.umaban); s.a = ax.slice(0, 1); s.b = mk(3).filter(u => !s.a.includes(u)); }
+      else { s.a = mk(2); s.b = mk(3); }
+      save(); const y = scrollY; render(); scrollTo(0, y); return;
     }
     if (t.dataset.bud) { p.budget = +t.dataset.bud; save(); render(); return; }
     if (t.dataset.type) { p.on[t.dataset.type] = !p.on[t.dataset.type]; save(); render(); return; }
